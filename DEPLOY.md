@@ -94,3 +94,21 @@ cd /opt/zongce-assistant && git pull && npm ci --registry=https://registry.npmmi
 - **备份**：`cp db/zongce.db db/backup-$(date +%F).db`（上改动前先备份）；
 - **注册开放**：3000 公网开放 = 任何人可注册，试用阶段接受，v2 再加邀请码；
 - **无 HTTPS**：密码散列存库（scrypt）但传输是明文 HTTP，试用前知情；以后绑了域名可用 Caddy 一键上 HTTPS。
+
+## 9. 生产凭据轮换记录（2026-11-07）
+
+**动机**：管理员登录名（学号）曾明文出现在公开文档中（后已脱敏，但 git 历史不可抹除）。按"已泄露即轮换"原则，将管理员的**登录名**轮换为随机串；**密码未变**（scrypt 散列未动），新登录名不记录于任何公开文件。
+
+**流程**（全程停服操作，可回滚）：
+
+```bash
+systemctl stop zongce
+cp db/zongce.db db/zongce.db.bak-$(date +%Y%m%d-%H%M)   # 110KB，出问题用它回滚
+# 事务内改名：students.student_id(主键) + sessions/activities/base_scores 外键同步
+#   —— defer_foreign_keys=ON 包住整个事务，改完立即全库扫描旧 ID
+systemctl start zongce && curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000
+```
+
+**验证结果**：sessions 4 行同步更新；activities/base_scores 0 行（当时无关联数据）；旧 ID 全库残留 **0**；服务 active、首页 HTTP 200。
+
+**顺带的初始密码审计**：`db/migrate-auth.mjs` 的初始密码规则（zc+学号）是公开信息，逐账号用 scrypt 实测验证——**0/3 账号仍在使用初始密码**（均已在首次登录后修改）。备注：本学期结束后若有新班级初始化，建议初始密码改用随机串（`must_change_password=1` 机制已支持强制改密）。
